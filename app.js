@@ -58,16 +58,9 @@
     { code: 'FCO', name: 'Rome', region: 'Europe', haul: 'Short haul', base: 82 },
     { code: 'CDG', name: 'Paris', region: 'Europe', haul: 'Short haul', base: 59 },
   ];
-  var DEST_CARDS = [
-    { code: 'MCO', colour: 'linear-gradient(135deg,#ff9a56,#ffcf71)' },
-    { code: 'BGI', colour: 'linear-gradient(135deg,#00b4db,#83e8c5)' },
-    { code: 'JFK', colour: 'linear-gradient(135deg,#34495e,#7f8fa6)' },
-    { code: 'FAO', colour: 'linear-gradient(135deg,#f6d365,#fda085)' },
-    { code: 'DXB', colour: 'linear-gradient(135deg,#c79081,#dfa579)' },
-    { code: 'BCN', colour: 'linear-gradient(135deg,#ee9ca7,#ffdde1)' },
-    { code: 'MLE', colour: 'linear-gradient(135deg,#43cea2,#185a9d)' },
-    { code: 'FCO', colour: 'linear-gradient(135deg,#d38312,#a83279)' },
-  ];
+  var PHOTOS = { BGI: 'img/bgi.jpg', JFK: 'img/jfk.jpg', DXB: 'img/dxb.jpg', MLE: 'img/mle.jpg', BCN: 'img/bcn.jpg', FCO: 'img/fco.jpg', CDG: 'img/cdg.jpg', FAO: 'img/fao.jpg' };
+  var DEST_CARDS = ['BGI', 'JFK', 'DXB', 'MLE', 'BCN', 'FAO', 'FCO', 'CDG'].map(function (c) { return { code: c }; });
+  function cardImg(code) { return PHOTOS[code] ? '<div class="img" style="background-image:url(' + PHOTOS[code] + ')"></div>' : '<div class="img img-fallback"></div>'; }
   var CABINS = [
     { key: 'Economy', label: 'Euro Traveller / World Traveller', mult: 1 },
     { key: 'Premium Economy', label: 'World Traveller Plus', mult: 1.9 },
@@ -154,7 +147,7 @@
     var opts = function (sel, list) { return list.map(function (a) { return '<option value="' + a.code + '"' + (a.code === sel ? ' selected' : '') + '>' + a.name + ' (' + a.code + ')</option>'; }).join(''); };
     $app.innerHTML =
       '<section class="hero"><div class="wrap">' +
-      '<h1>Where to next?</h1><p>Family holidays, city breaks and long-haul escapes. Book with confidence.</p>' +
+      '<h1>Book flights and holidays</h1><p>Family holidays, city breaks and long-haul escapes, with Avios on every trip.</p>' +
       '<div class="search-card"><div class="tabs"><button class="active">Flights</button><button data-soon>Flight + Hotel</button><button data-soon>Car hire</button></div>' +
       '<form id="search" class="grid grid-search">' +
       '<div><label for="from">From</label><select id="from">' + opts('LHR', AIRPORTS.filter(function (a) { return !a.base; })) + '</select></div>' +
@@ -165,14 +158,14 @@
       '<div><label for="kids">Children (2–11)</label><select id="kids">' + [0, 1, 2, 3].map(function (n) { return '<option' + (n === 2 ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div>' +
       '<div><button class="btn btn-red" type="submit">Find flights</button></div>' +
       '</form></div></div></section>' +
-      '<section class="block"><div class="wrap"><h2>Popular with families this season</h2><div class="cards">' +
+      '<section class="block"><div class="wrap"><h2>Inspiration for your next trip</h2><p class="lede">Return fares per person in World Traveller and Euro Traveller, including taxes, fees and carrier charges.</p><div class="cards">' +
       DEST_CARDS.map(function (c) {
         var a = airport(c.code);
-        return '<div class="card" data-dest="' + c.code + '"><div class="img" style="background:' + c.colour + '"></div><div class="body"><h3>' + a.name + '</h3><div class="from">' + a.region + ' · Return from</div><div class="price">' + gbp(a.base) + '</div></div></div>';
+        return '<div class="card" data-dest="' + c.code + '">' + cardImg(c.code) + '<div class="body"><h3>' + a.name + '</h3><div class="from">' + a.region + ' · Return from</div><div class="price">' + gbp(a.base) + '</div></div></div>';
       }).join('') + '</div></div></section>' +
       '<section class="block" style="padding-top:0"><div class="wrap promo">' +
-      '<div class="promo-tile" style="background:linear-gradient(120deg,#01214f,#075aaa)"><h3>Travelling with children?</h3><p>Children under 12 are always seated with an adult on their booking.</p><button class="btn btn-ghost btn-sm" data-help>Find out more</button></div>' +
-      '<div class="promo-tile" style="background:linear-gradient(120deg,#5b3e00,#b78f2c)"><h3>Part-pay with Avios</h3><p>Use your Avios to reduce the price of any flight.</p><button class="btn btn-ghost btn-sm" id="fare-alert">Set a fare alert</button></div>' +
+      '<div class="promo-tile" style="background-image:linear-gradient(90deg,rgba(1,33,79,.92) 0%,rgba(1,33,79,.55) 60%,rgba(1,33,79,.1)),url(img/cabin.jpg)"><h3>Travelling with children?</h3><p>Children under 12 are always seated with an adult on their booking.</p><button class="btn btn-ghost btn-sm" data-help>Find out more</button></div>' +
+      '<div class="promo-tile" style="background-image:linear-gradient(90deg,rgba(1,33,79,.92) 0%,rgba(1,33,79,.55) 60%,rgba(1,33,79,.1)),url(img/lounge.jpg)"><h3>Part-pay with Avios</h3><p>Use your Avios to reduce the price of any flight.</p><button class="btn btn-ghost btn-sm" id="fare-alert">Set a fare alert</button></div>' +
       '</div></section>';
 
     var form = document.getElementById('search');
@@ -423,7 +416,7 @@
     document.getElementById('call').onclick = function () { contactCentre('General enquiry', false); };
   }
   function pageDestinations() {
-    pageSimple('Destinations', '<div class="cards">' + AIRPORTS.filter(function (a) { return a.base; }).map(function (a) { return '<div class="card" data-dest="' + a.code + '"><div class="img" style="background:linear-gradient(135deg,#075aaa,#7fb3e6)"></div><div class="body"><h3>' + a.name + '</h3><div class="from">' + a.region + ' · from</div><div class="price">' + gbp(a.base) + '</div></div></div>'; }).join('') + '</div>');
+    pageSimple('Destinations', '<div class="cards">' + AIRPORTS.filter(function (a) { return a.base; }).map(function (a) { return '<div class="card" data-dest="' + a.code + '">' + cardImg(a.code) + '<div class="body"><h3>' + a.name + '</h3><div class="from">' + a.region + ' · from</div><div class="price">' + gbp(a.base) + '</div></div></div>'; }).join('') + '</div>');
     $app.querySelectorAll('[data-dest]').forEach(function (el) { el.onclick = function () { var a = airport(el.dataset.dest); track('Destination Browsed', { destination: a.name, destination_iata: a.code, destination_region: a.region }); location.hash = '#/'; }; });
   }
   function pageManage() {
