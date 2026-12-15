@@ -16,6 +16,9 @@
     if (window.sessionReplay) {
       amp.add(window.sessionReplay.plugin({ sampleRate: CFG.SESSION_REPLAY_SAMPLE_RATE || 1 }));
     }
+    if (window.engagement) {
+      amp.add(window.engagement.plugin());
+    }
     amp.init(CFG.AMPLITUDE_API_KEY, {
       autocapture: {
         attribution: true, pageViews: true, sessions: true, formInteractions: true,
@@ -32,9 +35,19 @@
   }
 
   function track(name, props) {
-    props = Object.assign({ platform: 'Web', channel: 'ba.com' }, props || {});
+    props = Object.assign({ platform: 'ba.com' }, props || {});
     if (amp && keyOk) amp.track(name, props);
     console.log('[track]', name, props);
+  }
+  // Booking-level analysis: every event in a journey carries the booking_reference group.
+  function setBooking(refCode, props) {
+    if (!(amp && keyOk) || !refCode) return;
+    amp.setGroup('booking_reference', refCode);
+    if (props) {
+      var gi = new amp.Identify();
+      Object.keys(props).forEach(function (k) { if (props[k] !== undefined) gi.set(k, props[k]); });
+      amp.groupIdentify('booking_reference', refCode, gi);
+    }
   }
   function identify(props) {
     if (!(amp && keyOk)) return;
@@ -114,27 +127,29 @@
     if (!S.flight) return '';
     var f = S.flight, sr = S.search, pax = sr.passengers;
     var fares = f.fare_gbp * pax, taxes = f.taxes_fees_gbp * pax;
-    var total = fares + taxes + S.seatRevenue + S.extras - S.avios;
+    var total = fares + taxes + S.seatRevenue + S.extras + (S.upgradeRevenue || 0) - S.avios;
     return '<aside class="summary"><h3>Your trip</h3>' +
       '<div class="row"><span>' + esc(sr.origin) + ' → ' + esc(sr.destination) + '</span><span>' + esc(f.flight_number) + '</span></div>' +
       '<div class="row"><span>' + fmtDate(sr.depart) + '</span><span>' + esc(f.cabin) + '</span></div>' +
       '<div class="row"><span>' + pax + ' passenger' + (pax > 1 ? 's' : '') + (sr.children ? ' (' + sr.children + ' child' + (sr.children > 1 ? 'ren' : '') + ')' : '') + '</span><span>' + gbp(fares) + '</span></div>' +
       '<div class="row"><span>Taxes, fees &amp; charges</span><span>' + gbp(taxes) + '</span></div>' +
       (S.seatRevenue ? '<div class="row"><span>Seats</span><span>' + gbp(S.seatRevenue) + '</span></div>' : '') +
+      (S.upgradeRevenue ? '<div class="row"><span>Cabin upgrade</span><span>' + gbp(S.upgradeRevenue) + '</span></div>' : '') +
       (S.extras ? '<div class="row"><span>Extras</span><span>' + gbp(S.extras) + '</span></div>' : '') +
       (S.avios ? '<div class="row"><span>Avios part-pay</span><span>−' + gbp(S.avios) + '</span></div>' : '') +
       '<div class="row total"><span>Total</span><span>' + gbp(total) + '</span></div></aside>';
   }
   function totalPaid() {
     var f = S.flight, pax = S.search.passengers;
-    return Math.round(((f.fare_gbp + f.taxes_fees_gbp) * pax + S.seatRevenue + S.extras - S.avios) * 100) / 100;
+    return Math.round(((f.fare_gbp + f.taxes_fees_gbp) * pax + S.seatRevenue + S.extras + (S.upgradeRevenue || 0) - S.avios) * 100) / 100;
   }
   function contactCentre(reason, avoidable) {
     modal('<h2>Call us</h2><p>Our contact centre is open 24 hours. For this demo the call is simulated.</p>' +
       '<p class="muted">Reason: ' + esc(reason) + '</p><div class="actions"><button class="btn" data-close>Request a call back</button></div>',
       function (m, close) {
         m.querySelector('[data-close]').onclick = function () {
-          track('Contact Centre Call Requested', { call_reason: reason, avoidable: !!avoidable, estimated_cost_gbp: 6.5, booking_reference: S.bookingReference || undefined, children: S.search ? S.search.children : 0 });
+          track('Contact Centre Call Requested', { platform: 'Contact Centre', call_reason: reason, avoidable: !!avoidable, estimated_cost_gbp: 6.5, booking_reference: S.bookingReference || undefined, children: S.search ? S.search.children : 0 });
+          if (S.bookingReference) setBooking(S.bookingReference, { called_contact_centre: true });
           close(); toast('Thanks, we will call you back shortly.');
         };
       });
@@ -173,8 +188,9 @@
       e.preventDefault();
       var adults = +document.getElementById('adults').value, kids = +document.getElementById('kids').value;
       var to = document.getElementById('to').value;
-      S = Object.assign(S, { search: { origin: document.getElementById('from').value, destination: to, depart: document.getElementById('depart').value, ret: document.getElementById('ret').value, adults: adults, children: kids, passengers: adults + kids }, flight: null, seats: [], seatProduct: null, seatRevenue: 0, extras: 0, avios: 0, bookingReference: null, deepest: 0 });
+      S = Object.assign(S, { search: { origin: document.getElementById('from').value, destination: to, depart: document.getElementById('depart').value, ret: document.getElementById('ret').value, adults: adults, children: kids, passengers: adults + kids }, flight: null, seats: [], seatProduct: null, seatRevenue: 0, extras: 0, avios: 0, upgradeRevenue: 0, bookingReference: null, deepest: 0 });
       reach(1); save();
+      identify({ traveller_type: kids > 0 ? 'Families & Groups' : 'Solo & Couples', adults_only_booking: kids === 0 });
       track('Flight Search Submitted', { origin: S.search.origin, destination: to, destination_searched: airport(to).name, destination_region: airport(to).region, haul: airport(to).haul, passengers: S.search.passengers, children: kids, adults_only_booking: kids === 0, is_returning_visitor: !!localStorage.getItem('ba-demo-returning') });
       localStorage.setItem('ba-demo-returning', '1');
       location.hash = '#/flights';
@@ -251,7 +267,8 @@
         var f = flights[+el.dataset.f], fa = f.fares[+el.dataset.c];
         S.bookingReference = ref();
         S.flight = { flight_number: f.flight_number, cabin: fa.cabin, fare_gbp: fa.amount, taxes_fees_gbp: Math.round(fa.amount * (dest.haul === 'Long haul' ? 0.42 : 0.3)), dep: f.dep, arr: f.arr, haul: dest.haul, route: sr.origin + '-' + sr.destination };
-        S.seats = []; S.seatProduct = null; S.seatRevenue = 0; S.extras = 0; S.avios = 0; reach(2); save();
+        S.seats = []; S.seatProduct = null; S.seatRevenue = 0; S.extras = 0; S.avios = 0; S.upgradeRevenue = 0; reach(2); save();
+        setBooking(S.bookingReference, { traveller_type: sr.children > 0 ? 'Families & Groups' : 'Solo & Couples', passengers: sr.passengers, children: sr.children, route: S.flight.route, destination: dest.name, cabin: fa.cabin, haul: dest.haul, booking_status: 'Started', seat_product: 'None', upgrade: 'None', hit_seat_map_friction: false, called_contact_centre: false });
         track('Flight Selected', { booking_reference: S.bookingReference, cabin: fa.cabin, fare_gbp: fa.amount, price_per_person_gbp: fa.amount, route: S.flight.route, haul: dest.haul, flight_number: f.flight_number, origin: sr.origin, destination: sr.destination, passengers: sr.passengers, children: sr.children, seats_left: fa.left ? String(fa.left) : 'Plenty', flights_shown: flights.length });
         location.hash = '#/seats';
       };
@@ -271,6 +288,7 @@
     if (experiment) { var v = experiment.variant(CFG.FLAG_KEY); if (v && v.value) variant = v.value; }
     var forced = new URLSearchParams(location.search).get('variant'); // demo override: ?variant=treatment
     if (forced === 'treatment' || forced === 'control') variant = forced;
+    identify({ experiment_variant: variant });
     var treatment = variant === 'treatment' && sr.children > 0;
     var showTreatmentPanel = variant === 'treatment';
     var cols = ['A', 'B', 'C', null, 'D', 'E', 'F', null, 'G', 'H', 'J'];
@@ -318,6 +336,7 @@
     if (bundleBtn) bundleBtn.onclick = function () {
       S.seatProduct = 'Family sit-together bundle'; S.seatRevenue = 15 * pax; save();
       track('Seats Purchased', { booking_reference: S.bookingReference, seat_product: S.seatProduct, seat_revenue_gbp: S.seatRevenue, seat_fee_gbp: 15, passengers: pax, children: sr.children, '[Experiment] Flag Key': CFG.FLAG_KEY, '[Experiment] Variant': variant });
+      setBooking(S.bookingReference, { seat_product: S.seatProduct });
       toast('Family sit-together bundle added'); renderSeats();
     };
     document.getElementById('confirm-seats').onclick = function () {
@@ -325,18 +344,31 @@
       var cost = S.seats.reduce(function (s, id) { return s + (id.indexOf('20') === 0 ? fee + 20 : fee); }, 0);
       S.seatProduct = 'Individual seats'; S.seatRevenue = cost; save();
       track('Seats Purchased', { booking_reference: S.bookingReference, seat_product: S.seatProduct, seat_revenue_gbp: cost, seat_fee_gbp: fee, passengers: pax, children: sr.children });
+      setBooking(S.bookingReference, { seat_product: S.seatProduct });
       toast('Seats confirmed'); renderSeats();
     };
     function abandonSeatMap() {
       if (S.seatRevenue || S.seatAbandonedRef === S.bookingReference) return;
       S.seatAbandonedRef = S.bookingReference; save();
+      setBooking(S.bookingReference, { hit_seat_map_friction: true });
       track('Seat Map Abandoned', { booking_reference: S.bookingReference, seats_together_cost_gbp: fee * pax, seat_fee_per_person_gbp: fee, children: sr.children, passengers: pax, seats_together_available: together, '[Experiment] Variant': variant });
     }
     document.getElementById('skip').onclick = function () { abandonSeatMap(); toast('No seats selected: seats will be allocated at check-in'); };
     document.getElementById('call').onclick = function () { contactCentre('Seating together', true); };
     document.getElementById('upgrade-btn').onclick = function () {
-      track('Cabin Upgrade Clicked', { upgrade_to: f.cabin === 'Economy' ? 'World Traveller Plus' : 'Club', offer_type: offer, booking_reference: S.bookingReference });
-      toast('Upgrade offers are not bookable in this demo');
+      var upTo = f.cabin === 'Economy' ? (f.haul === 'Long haul' ? 'World Traveller Plus' : 'Club Europe') : 'Club';
+      var pp = f.haul === 'Long haul' ? 289 : 79;
+      track('Cabin Upgrade Clicked', { upgrade_to: upTo, offer_type: offer, booking_reference: S.bookingReference });
+      if (S.upgradeRevenue) { toast('Upgrade already added'); return; }
+      modal('<h2>Upgrade to ' + esc(upTo) + '</h2><p>More space and comfort for all ' + pax + ' passengers.</p><p><b>' + gbp(pp) + ' per person · ' + gbp(pp * pax) + ' total</b></p><p class="muted">Demo only: no payment is taken.</p><div class="actions"><button class="btn btn-ghost" data-x>No thanks</button><button class="btn" data-ok>Add upgrade</button></div>', function (m, close) {
+        m.querySelector('[data-x]').onclick = close;
+        m.querySelector('[data-ok]').onclick = function () {
+          S.upgradeRevenue = pp * pax; save();
+          track('Cabin Upgrade Purchased', { booking_reference: S.bookingReference, upgrade_from: f.cabin, upgrade_to: upTo, upgrade_price_per_person_gbp: pp, upgrade_revenue_gbp: S.upgradeRevenue, passengers: pax, children: sr.children, route: f.route, haul: f.haul });
+          setBooking(S.bookingReference, { upgrade: upTo });
+          close(); toast('Upgrade added'); renderSeats();
+        };
+      });
     };
     ['bag', 'lounge'].forEach(function (id) {
       document.getElementById(id).onchange = function () {
@@ -354,6 +386,7 @@
     if (!S.flight) { location.hash = '#/'; return; }
     reach(4); save();
     var f = S.flight, sr = S.search;
+    setBooking(S.bookingReference, { booking_status: 'Reached payment' });
     track('Payment Started', { booking_reference: S.bookingReference, booking_value_gbp: totalPaid(), cabin: f.cabin, route: f.route, haul: f.haul, passengers: sr.passengers, children: sr.children, seat_product: S.seatProduct || 'None', seat_revenue_gbp: S.seatRevenue, is_first_booking: !localStorage.getItem('ba-demo-booked') });
     $app.innerHTML = '<div class="page-head"><div class="wrap"><h1>Passengers &amp; payment</h1>' + stepsBar(4) + '</div></div>' +
       '<div class="wrap layout-2"><div>' +
@@ -374,7 +407,8 @@
       if (!document.getElementById('tc').checked) { toast('Please accept the conditions to continue'); return; }
       var btn = this; btn.disabled = true; btn.textContent = 'Processing…';
       setTimeout(function () {
-        var total = totalPaid(), anc = S.seatRevenue + S.extras;
+        var total = totalPaid(), anc = S.seatRevenue + S.extras + (S.upgradeRevenue || 0);
+        setBooking(S.bookingReference, { booking_status: 'Booked', total_paid_gbp: total, seat_product: S.seatProduct || 'None' });
         reach(5);
         track('Booking Confirmed', { booking_reference: S.bookingReference, total_paid_gbp: total, booking_value_gbp: total, seat_revenue_gbp: S.seatRevenue, ancillary_revenue_gbp: anc, seat_product: S.seatProduct || 'None', cabin: S.flight.cabin, route: S.flight.route, haul: S.flight.haul, passengers: S.search.passengers, children: S.search.children, avios_applied: !!S.avios, is_first_booking: !localStorage.getItem('ba-demo-booked') });
         if (amp && keyOk) {
