@@ -28,7 +28,7 @@ a { color: var(--navy); }
 .topbar-inner { display: flex; align-items: center; gap: 40px; height: 76px; }
 .brand { display: flex; align-items: center; gap: 8px; color: var(--navy-dark); text-decoration: none; }
 .brand-mark { width: 34px; height: 12px; background: linear-gradient(168deg, transparent 38%, var(--red) 39%, var(--red) 64%, transparent 65%), linear-gradient(168deg, transparent 12%, var(--navy) 13%, var(--navy) 32%, transparent 33%); }
-.brand-word { font-weight: 400; letter-spacing: 2.5px; font-size: 19px; }
+.brand-word { font-weight: 400; letter-spacing: 0.2px; font-size: 22px; text-transform: none; }
 .mainnav { display: flex; gap: 22px; flex: 1; }
 .mainnav a { color: var(--navy-dark); text-decoration: none; font-size: 16px; padding: 26px 0; border-bottom: 3px solid transparent; }
 .mainnav a.active, .mainnav a:hover { border-bottom-color: var(--red); }
